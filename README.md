@@ -70,7 +70,7 @@ This smoke test uses a tiny local model to check training, checkpoint resume,
 export, reload, generation, and scoring. It requires no GPU or remote datasets.
 The 214M results above come from separate training runs.
 
-## Where to go next
+## Documentation
 
 - [Stage recipes and CLI](docs/post-training.md) — Find run cards, check a model bundle, or run local tests.
 - [Architecture](docs/architecture.md) — Trace checkpoints and exported bundles across stages.
