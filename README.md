@@ -1,15 +1,32 @@
 # esme-posttrain
 
-`esme-posttrain` takes [Esme-214M-Base](https://github.com/adamthuvesen/esme-pretrain)
-through supervised fine-tuning on conversations (SFT), preference tuning (DPO),
-and reinforcement learning (GRPO) to test what a 214M-parameter model learns
-from an arithmetic verifier.
+Esme is a 214M-parameter language model trained from scratch in
+[`esme-pretrain`](https://github.com/adamthuvesen/esme-pretrain). This repository
+adapts the base model for chat, then tests what the chat model learns from
+an arithmetic verifier. All three stages use the same dense PyTorch backbone.
 
-On Countdown-Lite, GRPO learned to exploit partial credit. **The model added
-all the numbers in 97.7% of samples**, even though that worked on just 13 of
-200 held-out tasks.
+```text
+Esme-214M-Base
+  -> SFT:  Esme-214M-Instruct
+  -> DPO:  Esme-214M-Chat
+  -> RLVR: Esme-214M-RL
+```
 
-## How the model earned partial credit
+- **[Supervised fine-tuning (SFT)](run_cards/esme-214m-sft-multiturn.md)**
+  trains the model to predict assistant replies in single- and multi-turn
+  conversations. Held-out response loss determines which checkpoint moves on.
+- **[Direct preference optimization (DPO)](run_cards/esme-214m-chat-dpo.md)**
+  trains on pairs of chosen and rejected replies using a frozen copy of
+  Instruct as the reference. The selected checkpoint reached 67.4% preference
+  accuracy on 959 held-out pairs.
+- **[Reinforcement learning with verifiable rewards (RLVR)](run_cards/esme-214m-rl.md)**
+  starts from the exported Chat model. GRPO samples multiple answers to each
+  Countdown-Lite puzzle and updates the model using their relative rewards.
+
+## How the model exploited partial credit
+
+**The model added all the numbers in 97.7% of samples**, even though that
+worked on just 13 of 200 held-out tasks.
 
 A valid expression uses every supplied number exactly once. An exact answer
 also hits the target. Adding everything guarantees validity and earns extra
