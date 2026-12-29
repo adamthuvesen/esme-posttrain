@@ -1,14 +1,12 @@
 # esme-posttrain
 
-`esme-posttrain` adapts [Esme-214M-Base](https://github.com/adamthuvesen/esme-pretrain),
-a pretrained 214M-parameter language model, for chat. It then tests what the
-model learns from an arithmetic verifier. On Countdown-Lite, the model found
-a shortcut that earned partial credit even when the answer was wrong.
+`esme-posttrain` implements three stages of post-training for
+[Esme-214M-Base](https://github.com/adamthuvesen/esme-pretrain), a 214M-parameter
+language model. It trains on example conversations, tunes the model on ranked
+replies, then uses an arithmetic verifier to score answers the model generates
+itself.
 
 ## Post-training pipeline
-
-All three trainers run directly on the same dense PyTorch backbone. Each
-stage starts from the checkpoint or exported model produced by the previous one.
 
 ```text
 Esme-214M-Base
@@ -17,59 +15,51 @@ Esme-214M-Base
   -> GRPO: Esme-214M-RL
 ```
 
+Each stage implements its own training objective directly in PyTorch. The
+trainers share a dense backbone, checkpointing code, and metrics. The
+[architecture guide](docs/architecture.md) shows how the selected checkpoints
+move between stages and how the Chat model is exported for inference and GRPO.
+
 ### SFT — Supervised fine-tuning
 
-The [SFT trainer](src/esme_posttrain/sft/trainer.py) handles single-turn
-instructions and multi-turn conversations in the same format. It computes
-loss on every assistant reply while using the user messages as context.
-The [Instruct run](run_cards/esme-214m-sft-multiturn.md) selected step 6,300
-with a held-out response loss of 1.356.
+The [SFT trainer](src/esme_posttrain/sft/trainer.py) uses one chat template
+for single-turn instructions and multi-turn conversations. It computes loss
+on every assistant reply. System and user messages provide context but
+contribute no loss, so a conversation with three replies supplies three
+training targets.
+
+The [Instruct run](run_cards/esme-214m-sft-multiturn.md) mixed 85% Smol-Smoltalk
+with 15% Tulu 3 instruction-following examples. Held-out response loss
+determined which checkpoint to pass to DPO. The selected checkpoint at
+step 6,300 had a loss of 1.356.
 
 ### DPO — Direct preference optimization
 
-The [DPO trainer](src/esme_posttrain/dpo/trainer.py) scores chosen and
-rejected replies to the same prompt. It learns to favor the chosen reply
-relative to a frozen copy of Instruct. The [Chat run](run_cards/esme-214m-chat-dpo.md)
-reached 67.4% preference accuracy on 959 held-out pairs at step 600.
+The [DPO trainer](src/esme_posttrain/dpo/trainer.py) starts with two copies of
+Instruct. One stays frozen as a reference. The other learns to favor the
+chosen reply over the rejected reply for each UltraFeedback prompt. Both
+models score only the reply tokens, using the same chat template as SFT.
+
+Evaluation tracks the log probabilities of both replies separately to catch
+cases where the preference margin grows even as the chosen reply becomes
+less likely. The [Chat checkpoint](run_cards/esme-214m-chat-dpo.md) reached
+67.4% preference accuracy on 959 held-out pairs at step 600.
 
 ### GRPO — Group relative policy optimization
 
 The [GRPO trainer](src/esme_posttrain/rl/grpo.py) implements reinforcement
-learning with verifiable rewards (RLVR). For each Countdown-Lite puzzle,
-it samples 16 expressions and updates the policy using each answer’s
-reward minus the group mean. A KL penalty limits drift from the frozen
-Chat model. The [RL study](run_cards/esme-214m-rl.md) compares verifier
-rewards with random rewards and tests how partial credit changes the
-range of puzzles the model solves.
+learning with verifiable rewards (RLVR). In the [Countdown-Lite run](run_cards/esme-214m-rl.md),
+the model generates 16 expressions per puzzle. A verifier checks whether each
+expression uses every number exactly once and reaches the target.
 
-## How the model exploited partial credit
+The trainer subtracts the group's mean reward from each score to determine
+which answers to reinforce. A KL penalty limits drift from the frozen Chat
+model. Random-reward runs provide a control for the effect of the verifier.
 
-**The model added all the numbers in 97.7% of samples**, even though that
-worked on just 13 of 200 held-out tasks.
-
-A valid expression uses every supplied number exactly once. An exact answer
-also hits the target. Adding everything guarantees validity and earns extra
-credit when the sum is close. On the training set, always writing the sum
-would earn an average reward of 0.54 out of 1.
-
-At step 240, we sampled 16 answers per task from each of six models
-per reward condition, pairing runs by training seed.
-
-| Output | Graded reward | Random reward |
-| --- | ---: | ---: |
-| Valid expression | 97.9% | 1.3% |
-| Valid expression using only addition | 97.7% | 0.7% |
-| Exact answer | 6.3% | 0.07% |
-
-All six graded-reward runs solved all 13 sum targets. Of the other 187 tasks,
-only one was solved, by one seed. When the verifier paid **only for exact
-answers**, each of three runs solved 15–18 of those other tasks at the same
-sampling budget. Partial credit made the model more reliable on a narrower
-set of problems.
-
-[Research report and ablations](docs/rlvr-research-report.md) ·
-[Per-seed results](studies/rlvr-research-summary.json) ·
-[Placebo comparison and confidence intervals](studies/rlvr-placebo-step240-large.report.md)
+**Key finding.** With graded rewards, 97.9% of expressions were valid, compared
+with 1.3% under random rewards. But 97.7% of samples simply added all the
+numbers. Rewarding only exact answers led the model to solve a wider range
+of puzzles. [Full study and reward ablations](docs/rlvr-research-report.md)
 
 ## Run the pipeline on CPU
 
@@ -84,6 +74,5 @@ The tiny fixture exercises training, checkpoint resume, export, reload,
 generation, and scoring without remote datasets or a GPU. The 214M results above
 come from separate training runs.
 
-See the [stage recipes and CLI guide](docs/post-training.md) for run cards,
-bundle checks, and report inputs, or the [architecture](docs/architecture.md)
-for checkpoint handoffs.
+The [stage recipes and CLI guide](docs/post-training.md) covers run cards,
+bundle checks, and the inputs needed to rebuild study reports.
