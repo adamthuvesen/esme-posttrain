@@ -1,10 +1,9 @@
 # esme-posttrain
 
-`esme-posttrain` implements three stages of post-training for
-[Esme-214M-Base](https://github.com/adamthuvesen/esme-pretrain), a 214M-parameter
-language model. It trains on example conversations, tunes the model on ranked
-replies, then uses an arithmetic verifier to score answers the model generates
-itself.
+`esme-posttrain` adapts [Esme-214M-Base](https://github.com/adamthuvesen/esme-pretrain),
+a 214M-parameter language model, for chat and arithmetic tasks. The pipeline
+trains on conversations, learns from pairs of ranked replies, then uses an
+arithmetic verifier to score the model’s own answers.
 
 ## Post-training pipeline
 
@@ -15,23 +14,20 @@ Esme-214M-Base
   -> GRPO: Esme-214M-RL
 ```
 
-Each stage implements its own training objective directly in PyTorch. The
-trainers share a dense backbone, checkpointing code, and metrics. The
-[architecture guide](docs/architecture.md) shows how the selected checkpoints
-move between stages and how the Chat model is exported for inference and GRPO.
+Each trainer implements its own objective in PyTorch and shares the same
+dense backbone, checkpointing code, and metrics. The selected Instruct
+checkpoint initializes DPO. Exporting the Chat checkpoint produces a model
+bundle for both inference and GRPO.
 
 ### SFT — Supervised fine-tuning
 
 The [SFT trainer](src/esme_posttrain/sft/trainer.py) uses one chat template
 for single-turn instructions and multi-turn conversations. It computes loss
-on every assistant reply. System and user messages provide context but
-contribute no loss, so a conversation with three replies supplies three
-training targets.
+on every assistant reply, using system and user messages only as context.
 
 The [Instruct run](run_cards/esme-214m-sft-multiturn.md) mixed 85% Smol-Smoltalk
-with 15% Tulu 3 instruction-following examples. Held-out response loss
-determined which checkpoint to pass to DPO. The selected checkpoint at
-step 6,300 had a loss of 1.356.
+with 15% Tulu 3 instruction-following examples. The checkpoint selected for
+DPO at step 6,300 had a held-out response loss of 1.356.
 
 ### DPO — Direct preference optimization
 
@@ -52,9 +48,9 @@ learning with verifiable rewards (RLVR). In the [Countdown-Lite run](run_cards/e
 the model generates 16 expressions per puzzle. A verifier checks whether each
 expression uses every number exactly once and reaches the target.
 
-The trainer subtracts the group's mean reward from each score to determine
+The trainer subtracts the group’s mean reward from each score to determine
 which answers to reinforce. A KL penalty limits drift from the frozen Chat
-model. Random-reward runs provide a control for the effect of the verifier.
+model.
 
 **Key finding.** With graded rewards, 97.9% of expressions were valid, compared
 with 1.3% under random rewards. But 97.7% of samples simply added all the
@@ -63,16 +59,20 @@ of puzzles. [Full study and reward ablations](docs/rlvr-research-report.md)
 
 ## Run the pipeline on CPU
 
-With Python 3.14 and `uv` 0.13.5, run from the repository root.
+From the repository root, run these commands with Python 3.14 and `uv` 0.13.5.
 
 ```bash
 make install
 uv run esme-posttrain full-path-cpu-smoke --output-dir runs/full-path-cpu-smoke --json
 ```
 
-The tiny fixture exercises training, checkpoint resume, export, reload,
-generation, and scoring without remote datasets or a GPU. The 214M results above
-come from separate training runs.
+This smoke test uses a tiny local model to check training, checkpoint resume,
+export, reload, generation, and scoring. It requires no GPU or remote datasets.
+The 214M results above come from separate training runs.
 
-The [stage recipes and CLI guide](docs/post-training.md) covers run cards,
-bundle checks, and the inputs needed to rebuild study reports.
+## Where to go next
+
+- [Stage recipes and CLI](docs/post-training.md) — Find run cards, check a model bundle, or run local tests.
+- [Architecture](docs/architecture.md) — Trace checkpoints and exported bundles across stages.
+- [Study reports](docs/study-reports.md) — Check the evidence behind a result and see which files you need to rebuild it.
+- [Package layout](docs/package-layout.md) — Find the code and tests for a specific change.
