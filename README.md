@@ -1,27 +1,46 @@
 # esme-posttrain
 
-Esme is a 214M-parameter language model trained from scratch in
-[`esme-pretrain`](https://github.com/adamthuvesen/esme-pretrain). This repository
-adapts the base model for chat, then tests what the chat model learns from
-an arithmetic verifier. All three stages use the same dense PyTorch backbone.
+`esme-posttrain` adapts [Esme-214M-Base](https://github.com/adamthuvesen/esme-pretrain),
+a pretrained 214M-parameter language model, for chat. It then tests what the
+model learns from an arithmetic verifier. On Countdown-Lite, the model found
+a shortcut that earned partial credit even when the answer was wrong.
+
+## Post-training pipeline
+
+All three trainers run directly on the same dense PyTorch backbone. Each
+stage starts from the checkpoint or exported model produced by the previous one.
 
 ```text
 Esme-214M-Base
   -> SFT:  Esme-214M-Instruct
   -> DPO:  Esme-214M-Chat
-  -> RLVR: Esme-214M-RL
+  -> GRPO: Esme-214M-RL
 ```
 
-- **[Supervised fine-tuning (SFT)](run_cards/esme-214m-sft-multiturn.md)**
-  trains the model to predict assistant replies in single- and multi-turn
-  conversations. Held-out response loss determines which checkpoint moves on.
-- **[Direct preference optimization (DPO)](run_cards/esme-214m-chat-dpo.md)**
-  trains on pairs of chosen and rejected replies using a frozen copy of
-  Instruct as the reference. The selected checkpoint reached 67.4% preference
-  accuracy on 959 held-out pairs.
-- **[Reinforcement learning with verifiable rewards (RLVR)](run_cards/esme-214m-rl.md)**
-  starts from the exported Chat model. GRPO samples multiple answers to each
-  Countdown-Lite puzzle and updates the model using their relative rewards.
+### SFT — Supervised fine-tuning
+
+The [SFT trainer](src/esme_posttrain/sft/trainer.py) handles single-turn
+instructions and multi-turn conversations in the same format. It computes
+loss on every assistant reply while using the user messages as context.
+The [Instruct run](run_cards/esme-214m-sft-multiturn.md) selected step 6,300
+with a held-out response loss of 1.356.
+
+### DPO — Direct preference optimization
+
+The [DPO trainer](src/esme_posttrain/dpo/trainer.py) scores chosen and
+rejected replies to the same prompt. It learns to favor the chosen reply
+relative to a frozen copy of Instruct. The [Chat run](run_cards/esme-214m-chat-dpo.md)
+reached 67.4% preference accuracy on 959 held-out pairs at step 600.
+
+### GRPO — Group relative policy optimization
+
+The [GRPO trainer](src/esme_posttrain/rl/grpo.py) implements reinforcement
+learning with verifiable rewards (RLVR). For each Countdown-Lite puzzle,
+it samples 16 expressions and updates the policy using each answer’s
+reward minus the group mean. A KL penalty limits drift from the frozen
+Chat model. The [RL study](run_cards/esme-214m-rl.md) compares verifier
+rewards with random rewards and tests how partial credit changes the
+range of puzzles the model solves.
 
 ## How the model exploited partial credit
 
