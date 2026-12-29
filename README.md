@@ -1,5 +1,7 @@
 # esme-posttrain
 
+![License](https://img.shields.io/github/license/adamthuvesen/esme-posttrain) ![Python](https://img.shields.io/badge/python-3.14%2B-blue)
+
 `esme-posttrain` adapts [Esme-214M-Base](https://github.com/adamthuvesen/esme-pretrain),
 a 214M-parameter language model, for chat and arithmetic tasks. The pipeline
 trains on conversations, learns from pairs of ranked replies, then uses an
